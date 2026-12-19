@@ -14,4 +14,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "CustomStatusBar"
 include(":app")
-project(":app").buildFileName = "app.gradle.kts"
