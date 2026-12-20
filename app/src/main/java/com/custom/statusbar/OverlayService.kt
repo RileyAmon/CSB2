@@ -4,49 +4,67 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
+import android.graphics.RectF
+import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.TextView
 
 class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var overlayView: View? = null
-    private var statusLabel: TextView? = null
+    private var islandView: IslandView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private lateinit var prefs: SharedPreferences
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val collapseRunnable = Runnable { islandView?.collapse() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        prefs = getSharedPreferences("csb_prefs", Context.MODE_PRIVATE)
         isRunning = true
         ensureNotificationChannel()
         startForegroundWithType()
         bindIslandBus()
 
         if (Settings.canDrawOverlays(this)) {
-            attachOverlayBar()
+            attachIslandView()
+            syncBusState()
         } else {
             stopOverlay()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopOverlay()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopOverlay()
+                return START_NOT_STICKY
+            }
+            ACTION_RECONFIGURE -> {
+                if (Settings.canDrawOverlays(this)) {
+                    attachIslandView()
+                    islandView?.reconfigure()
+                }
+                return START_STICKY
+            }
         }
 
         isRunning = true
@@ -55,8 +73,8 @@ class OverlayService : Service() {
         bindIslandBus()
 
         if (Settings.canDrawOverlays(this)) {
-            attachOverlayBar()
-            renderBusState()
+            attachIslandView()
+            syncBusState()
         } else {
             stopOverlay()
             return START_NOT_STICKY
@@ -66,31 +84,48 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(collapseRunnable)
         unbindIslandBus()
-        removeOverlayBar()
+        removeIslandView()
         isRunning = false
         super.onDestroy()
     }
 
     private fun bindIslandBus() {
-        IslandBus.onLive = { renderBusState() }
+        IslandBus.onLive = {
+            handler.post { syncBusState() }
+        }
         IslandBus.onBanner = { item ->
-            statusLabel?.text = "${item.label}: ${item.title}"
+            handler.post {
+                val view = islandView ?: return@post
+                if (view.live == null) {
+                    view.updateLive(item, null)
+                }
+                view.expand(item)
+                scheduleCollapse(5500L)
+            }
         }
     }
 
     private fun unbindIslandBus() {
-        if (IslandBus.onLive != null) IslandBus.onLive = null
-        if (IslandBus.onBanner != null) IslandBus.onBanner = null
+        IslandBus.onLive = null
+        IslandBus.onBanner = null
     }
 
-    private fun renderBusState() {
-        val top = IslandBus.live.firstOrNull()
-        statusLabel?.text = if (top != null) {
-            "${top.label} • ${top.title}"
-        } else {
-            "CSB Overlay Active"
+    private fun syncBusState() {
+        val view = islandView ?: return
+        val items = IslandBus.live
+        val primary = items.firstOrNull()
+        val secondary = items.getOrNull(1)
+        view.updateLive(primary, secondary)
+        if (view.isExpanded && view.banner?.key == primary?.key && primary != null) {
+            view.swapBanner(primary)
         }
+    }
+
+    private fun scheduleCollapse(delayMs: Long) {
+        handler.removeCallbacks(collapseRunnable)
+        handler.postDelayed(collapseRunnable, delayMs)
     }
 
     private fun ensureNotificationChannel() {
@@ -135,41 +170,16 @@ class OverlayService : Service() {
         }
     }
 
-    private fun attachOverlayBar() {
-        if (overlayView != null) return
+    private fun attachIslandView() {
+        if (islandView != null) return
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val density = resources.displayMetrics.density
-        val barHeightPx = (36 * density).toInt().coerceAtLeast(1)
-        val padH = (12 * density).toInt()
-
-        val bar = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6090A0D"))
-                cornerRadius = 18f * density
-            }
-            setPadding(padH, 0, padH, 0)
-        }
-
-        val label = TextView(this).apply {
-            text = "CSB Overlay Active"
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        bar.addView(
-            label,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
-        )
+        val overlayHeightPx = (300 * density).toInt()
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            barHeightPx,
+            overlayHeightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -177,40 +187,139 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (4 * density).toInt()
+            y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
 
+        val view = IslandView(this, prefs).apply {
+            visibility = View.INVISIBLE
+            cb = object : IslandView.Cb {
+                override fun onTap() {
+                    if (isExpanded) {
+                        collapse()
+                    } else {
+                        val target = banner ?: live ?: return
+                        expand(target)
+                        scheduleCollapse(6500L)
+                    }
+                }
+
+                override fun onLong() {
+                    startActivity(
+                        Intent(this@OverlayService, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                    )
+                }
+
+                override fun onDismiss() {
+                    handler.removeCallbacks(collapseRunnable)
+                    collapse()
+                }
+
+                override fun onShown(shown: Boolean) {
+                    updateTouchPassthrough(shown)
+                }
+
+                override fun onRect(r: RectF?) {
+                    updateTouchPassthrough(r != null && visibility == View.VISIBLE)
+                }
+
+                override fun onTouch(down: Boolean) {
+                    if (down) handler.removeCallbacks(collapseRunnable)
+                }
+
+                override fun onOpen(i: Item) {
+                    try {
+                        i.open?.send()
+                    } catch (_: Exception) {}
+                    collapse()
+                }
+
+                override fun onReply(i: Item) {
+                    val replyAction = i.reply ?: return
+                    val inputs = replyAction.remoteInputs ?: return
+                    val fillIntent = Intent().apply {
+                        val bundle = Bundle().apply {
+                            inputs.forEach { putCharSequence(it.resultKey, "OK") }
+                        }
+                        RemoteInput.addResultsToIntent(inputs, this, bundle)
+                    }
+                    try {
+                        replyAction.actionIntent?.send(this, 0, fillIntent)
+                    } catch (_: Exception) {}
+                    collapse()
+                }
+
+                override fun onMedia(i: Item, which: Int) {
+                    val tc = i.mc?.transportControls ?: return
+                    when (which) {
+                        0 -> tc.skipToPrevious()
+                        1 -> {
+                            val state = i.mc?.playbackState?.state
+                            if (state == PlaybackState.STATE_PLAYING) tc.pause() else tc.play()
+                        }
+                        2 -> tc.skipToNext()
+                    }
+                }
+
+                override fun onAct(i: Item, idx: Int) {
+                    val act = i.acts.getOrNull(idx) ?: return
+                    try {
+                        act.intent?.send()
+                    } catch (_: Exception) {}
+                    collapse()
+                }
+            }
+        }
+
         try {
-            wm.addView(bar, params)
+            wm.addView(view, params)
             windowManager = wm
-            overlayView = bar
-            statusLabel = label
-            renderBusState()
+            layoutParams = params
+            islandView = view
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to attach overlay view", e)
+            Log.e(TAG, "Failed to attach IslandView", e)
             stopOverlay()
         }
     }
 
-    private fun removeOverlayBar() {
-        overlayView?.let { view ->
+    private fun updateTouchPassthrough(interactive: Boolean) {
+        val wm = windowManager ?: return
+        val view = islandView ?: return
+        val params = layoutParams ?: return
+        val desired = if (interactive) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (desired != params.flags) {
+            params.flags = desired
+            try {
+                wm.updateViewLayout(view, params)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun removeIslandView() {
+        islandView?.let { view ->
             try {
                 windowManager?.removeView(view)
             } catch (_: IllegalArgumentException) {
                 // Already detached
             }
         }
-        overlayView = null
-        statusLabel = null
+        islandView = null
+        layoutParams = null
         windowManager = null
     }
 
     private fun stopOverlay() {
-        removeOverlayBar()
+        handler.removeCallbacks(collapseRunnable)
+        removeIslandView()
         isRunning = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -221,6 +330,7 @@ class OverlayService : Service() {
         const val CHANNEL_ID = "custom_statusbar_overlay"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.custom.statusbar.action.STOP_OVERLAY"
+        const val ACTION_RECONFIGURE = "com.custom.statusbar.action.RECONFIGURE"
 
         @Volatile
         var isRunning: Boolean = false
