@@ -1,7 +1,9 @@
 package com.custom.statusbar
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -11,21 +13,22 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 
 class MainActivity : Activity() {
 
+    private lateinit var sp: SharedPreferences
     private lateinit var permissionStatusText: TextView
     private lateinit var serviceStatusText: TextView
-    private lateinit var permissionButton: Button
-    private lateinit var notifAccessButton: Button
-    private lateinit var accessibilityButton: Button
-    private lateinit var testIslandButton: Button
     private lateinit var startOverlayButton: Button
     private lateinit var stopOverlayButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        sp = getSharedPreferences("csb_prefs", Context.MODE_PRIVATE)
 
         window.statusBarColor = Color.parseColor("#0D0D0F")
         window.navigationBarColor = Color.parseColor("#0D0D0F")
@@ -37,41 +40,40 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(36), dp(20), dp(28))
+            setPadding(dp(20), dp(36), dp(20), dp(32))
         }
 
-        val titleText = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "CustomStatusBar"
             textSize = 24f
             setTextColor(Color.WHITE)
-        }
+        })
 
-        val subtitleText = TextView(this).apply {
-            text = "Overlay service, permissions & island test controls"
+        root.addView(TextView(this).apply {
+            text = "Overlay service, permissions & live IslandView controls"
             textSize = 14f
             setTextColor(Color.parseColor("#9E9EA8"))
-            setPadding(0, dp(4), 0, dp(20))
-        }
+            setPadding(0, dp(4), 0, dp(18))
+        })
 
         val statusCard = createCard().apply {
             orientation = LinearLayout.VERTICAL
-
             permissionStatusText = TextView(this@MainActivity).apply {
                 textSize = 15f
                 setTextColor(Color.WHITE)
             }
-
             serviceStatusText = TextView(this@MainActivity).apply {
                 textSize = 14f
                 setTextColor(Color.parseColor("#B4B4BE"))
                 setPadding(0, dp(8), 0, 0)
             }
-
             addView(permissionStatusText)
             addView(serviceStatusText)
         }
+        root.addView(statusCard)
+        root.addView(spacer(dp(14)))
 
-        permissionButton = createButton("Overlay Permission Settings", "#24262E", "#FFFFFF").apply {
+        root.addView(createButton("Overlay Permission Settings", "#24262E", "#FFFFFF").apply {
             setOnClickListener {
                 startActivity(
                     Intent(
@@ -80,21 +82,24 @@ class MainActivity : Activity() {
                     )
                 )
             }
-        }
+        })
+        root.addView(spacer(dp(8)))
 
-        notifAccessButton = createButton("Notification Access Settings", "#24262E", "#FFFFFF").apply {
+        root.addView(createButton("Notification Access Settings", "#24262E", "#FFFFFF").apply {
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
-        }
+        })
+        root.addView(spacer(dp(8)))
 
-        accessibilityButton = createButton("Accessibility Settings", "#24262E", "#FFFFFF").apply {
+        root.addView(createButton("Accessibility Settings", "#24262E", "#FFFFFF").apply {
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
-        }
+        })
+        root.addView(spacer(dp(8)))
 
-        testIslandButton = createButton("Push Test Island Item", "#1E293B", "#93C5FD").apply {
+        root.addView(createButton("Push Test Island Item", "#1E293B", "#93C5FD").apply {
             setOnClickListener {
                 val sample = Item(
                     key = "test_item",
@@ -117,7 +122,8 @@ class MainActivity : Activity() {
                 IslandBus.setLive(listOf(sample))
                 IslandBus.banner(sample)
             }
-        }
+        })
+        root.addView(spacer(dp(8)))
 
         startOverlayButton = createButton("Start Overlay", "#E5E7EB", "#0D0D0F").apply {
             setOnClickListener {
@@ -129,6 +135,8 @@ class MainActivity : Activity() {
                 refreshUi()
             }
         }
+        root.addView(startOverlayButton)
+        root.addView(spacer(dp(8)))
 
         stopOverlayButton = createButton("Stop Overlay", "#2A1B1E", "#FF8A95").apply {
             setOnClickListener {
@@ -139,26 +147,58 @@ class MainActivity : Activity() {
                 refreshUi()
             }
         }
+        root.addView(stopOverlayButton)
+        root.addView(spacer(dp(22)))
 
-        val controls = listOf(
-            permissionButton,
-            notifAccessButton,
-            accessibilityButton,
-            testIslandButton,
-            startOverlayButton,
-            stopOverlayButton
-        )
+        // --- IslandView Settings ---
+        val settingsCard = createCard().apply {
+            orientation = LinearLayout.VERTICAL
 
-        root.addView(titleText)
-        root.addView(subtitleText)
-        root.addView(statusCard)
-        root.addView(spacer(dp(16)))
+            addView(TextView(this@MainActivity).apply {
+                text = "Island Customization"
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(12))
+            })
 
-        controls.forEachIndexed { index, button ->
-            root.addView(button)
-            if (index < controls.lastIndex) root.addView(spacer(dp(10)))
+            val glassStyleSwitch = Switch(this@MainActivity).apply {
+                text = "Glass style (off = Solid black)"
+                setTextColor(Color.WHITE)
+                isChecked = (sp.getString("islandStyle", "solid") ?: "solid") == "glass"
+                setOnCheckedChangeListener { _, checked ->
+                    sp.edit().putString("islandStyle", if (checked) "glass" else "solid").apply()
+                    notifyReconfigure()
+                }
+            }
+            addView(glassStyleSwitch)
+            addView(spacer(dp(10)))
+
+            val hapticsSwitch = Switch(this@MainActivity).apply {
+                text = "Haptic feedback"
+                setTextColor(Color.WHITE)
+                isChecked = sp.getBoolean("islandHaptics", true)
+                setOnCheckedChangeListener { _, checked ->
+                    sp.edit().putBoolean("islandHaptics", checked).apply()
+                    notifyReconfigure()
+                }
+            }
+            addView(hapticsSwitch)
+            addView(spacer(dp(14)))
+
+            addView(sliderRow("Width (dp)", "islandW", 160, 60, 360))
+            addView(sliderRow("Expanded Width (dp)", "islandExpW", 376, 220, 440))
+            addView(sliderRow("X Offset (dp)", "islandX", 0, -140, 140))
+            addView(sliderRow("Y Offset (dp)", "islandY", 0, -40, 80))
+            addView(sliderRow("Height Adjust (dp)", "islandHAdj", 0, -20, 30))
+            addView(sliderRow("Glass Opacity (%)", "glass", 55, 0, 100))
+            addView(sliderRow("Blur Radius", "mBlur", 10, 0, 25))
+            addView(sliderRow("Stroke (x0.1 dp)", "islandStroke", 10, 0, 30))
+            addView(sliderRow("Spring Stiffness W", "mStiffW", 148, 60, 400))
+            addView(sliderRow("Spring Stiffness H", "mStiffH", 160, 60, 400))
+            addView(sliderRow("Spring Damping (%)", "mDamp", 82, 30, 100))
         }
 
+        root.addView(settingsCard)
         scroll.addView(root)
         setContentView(scroll)
         refreshUi()
@@ -167,6 +207,45 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+    }
+
+    private fun sliderRow(label: String, key: String, defaultVal: Int, minVal: Int, maxVal: Int): LinearLayout {
+        val current = sp.getInt(key, defaultVal).coerceIn(minVal, maxVal)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        val valueLabel = TextView(this).apply {
+            text = "$label: $current"
+            textSize = 13f
+            setTextColor(Color.parseColor("#D4D4DC"))
+        }
+        val seek = SeekBar(this).apply {
+            max = maxVal - minVal
+            progress = current - minVal
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val actual = minVal + progress
+                    valueLabel.text = "$label: $actual"
+                    sp.edit().putInt(key, actual).apply()
+                    notifyReconfigure()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        container.addView(valueLabel)
+        container.addView(seek)
+        return container
+    }
+
+    private fun notifyReconfigure() {
+        if (OverlayService.isRunning) {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_RECONFIGURE
+            }
+            startService(intent)
+        }
     }
 
     private fun refreshUi() {
