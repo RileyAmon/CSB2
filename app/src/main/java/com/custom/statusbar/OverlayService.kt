@@ -10,18 +10,22 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
 
 class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var statusLabel: TextView? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -30,6 +34,7 @@ class OverlayService : Service() {
         isRunning = true
         ensureNotificationChannel()
         startForegroundWithType()
+        bindIslandBus()
 
         if (Settings.canDrawOverlays(this)) {
             attachOverlayBar()
@@ -47,9 +52,11 @@ class OverlayService : Service() {
         isRunning = true
         ensureNotificationChannel()
         startForegroundWithType()
+        bindIslandBus()
 
         if (Settings.canDrawOverlays(this)) {
             attachOverlayBar()
+            renderBusState()
         } else {
             stopOverlay()
             return START_NOT_STICKY
@@ -59,9 +66,31 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        unbindIslandBus()
         removeOverlayBar()
         isRunning = false
         super.onDestroy()
+    }
+
+    private fun bindIslandBus() {
+        IslandBus.onLive = { renderBusState() }
+        IslandBus.onBanner = { item ->
+            statusLabel?.text = "${item.label}: ${item.title}"
+        }
+    }
+
+    private fun unbindIslandBus() {
+        if (IslandBus.onLive != null) IslandBus.onLive = null
+        if (IslandBus.onBanner != null) IslandBus.onBanner = null
+    }
+
+    private fun renderBusState() {
+        val top = IslandBus.live.firstOrNull()
+        statusLabel?.text = if (top != null) {
+            "${top.label} • ${top.title}"
+        } else {
+            "CSB Overlay Active"
+        }
     }
 
     private fun ensureNotificationChannel() {
@@ -110,11 +139,33 @@ class OverlayService : Service() {
         if (overlayView != null) return
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val barHeightPx = (28 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val density = resources.displayMetrics.density
+        val barHeightPx = (36 * density).toInt().coerceAtLeast(1)
+        val padH = (12 * density).toInt()
 
         val bar = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#CC111111"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E6090A0D"))
+                cornerRadius = 18f * density
+            }
+            setPadding(padH, 0, padH, 0)
         }
+
+        val label = TextView(this).apply {
+            text = "CSB Overlay Active"
+            textSize = 12f
+            setTextColor(Color.parseColor("#38BDF8"))
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        bar.addView(
+            label,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
+        )
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -126,6 +177,7 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (4 * density).toInt()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -136,7 +188,10 @@ class OverlayService : Service() {
             wm.addView(bar, params)
             windowManager = wm
             overlayView = bar
-        } catch (_: Exception) {
+            statusLabel = label
+            renderBusState()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to attach overlay view", e)
             stopOverlay()
         }
     }
@@ -150,6 +205,7 @@ class OverlayService : Service() {
             }
         }
         overlayView = null
+        statusLabel = null
         windowManager = null
     }
 
@@ -161,6 +217,7 @@ class OverlayService : Service() {
     }
 
     companion object {
+        const val TAG = "OverlayService"
         const val CHANNEL_ID = "custom_statusbar_overlay"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.custom.statusbar.action.STOP_OVERLAY"
