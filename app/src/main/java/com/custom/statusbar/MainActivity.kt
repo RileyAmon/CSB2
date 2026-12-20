@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -17,6 +18,9 @@ class MainActivity : Activity() {
     private lateinit var permissionStatusText: TextView
     private lateinit var serviceStatusText: TextView
     private lateinit var permissionButton: Button
+    private lateinit var notifAccessButton: Button
+    private lateinit var accessibilityButton: Button
+    private lateinit var testIslandButton: Button
     private lateinit var startOverlayButton: Button
     private lateinit var stopOverlayButton: Button
 
@@ -26,10 +30,14 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.parseColor("#0D0D0F")
         window.navigationBarColor = Color.parseColor("#0D0D0F")
 
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0D0D0F"))
+            isFillViewport = true
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0D0D0F"))
-            setPadding(dp(20), dp(36), dp(20), dp(24))
+            setPadding(dp(20), dp(36), dp(20), dp(28))
         }
 
         val titleText = TextView(this).apply {
@@ -39,7 +47,7 @@ class MainActivity : Activity() {
         }
 
         val subtitleText = TextView(this).apply {
-            text = "Foreground overlay controls & permission check"
+            text = "Overlay service, permissions & island test controls"
             textSize = 14f
             setTextColor(Color.parseColor("#9E9EA8"))
             setPadding(0, dp(4), 0, dp(20))
@@ -63,11 +71,7 @@ class MainActivity : Activity() {
             addView(serviceStatusText)
         }
 
-        permissionButton = createButton(
-            label = "Overlay Permission Settings",
-            bgHex = "#24262E",
-            textHex = "#FFFFFF"
-        ).apply {
+        permissionButton = createButton("Overlay Permission Settings", "#24262E", "#FFFFFF").apply {
             setOnClickListener {
                 startActivity(
                     Intent(
@@ -78,11 +82,44 @@ class MainActivity : Activity() {
             }
         }
 
-        startOverlayButton = createButton(
-            label = "Start Overlay",
-            bgHex = "#E5E7EB",
-            textHex = "#0D0D0F"
-        ).apply {
+        notifAccessButton = createButton("Notification Access Settings", "#24262E", "#FFFFFF").apply {
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+
+        accessibilityButton = createButton("Accessibility Settings", "#24262E", "#FFFFFF").apply {
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+
+        testIslandButton = createButton("Push Test Island Item", "#1E293B", "#93C5FD").apply {
+            setOnClickListener {
+                val sample = Item(
+                    key = "test_item",
+                    pkg = packageName,
+                    label = "Test",
+                    kind = Kind.SYS,
+                    title = "Overlay Check",
+                    text = "IslandBus live test",
+                    icon = null,
+                    art = null,
+                    progress = 0f,
+                    indeterminate = false,
+                    whenMs = System.currentTimeMillis(),
+                    countDown = false,
+                    chrono = false,
+                    playing = false,
+                    open = null,
+                    color = Color.parseColor("#38BDF8")
+                )
+                IslandBus.setLive(listOf(sample))
+                IslandBus.banner(sample)
+            }
+        }
+
+        startOverlayButton = createButton("Start Overlay", "#E5E7EB", "#0D0D0F").apply {
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     refreshUi()
@@ -93,11 +130,7 @@ class MainActivity : Activity() {
             }
         }
 
-        stopOverlayButton = createButton(
-            label = "Stop Overlay",
-            bgHex = "#2A1B1E",
-            textHex = "#FF8A95"
-        ).apply {
+        stopOverlayButton = createButton("Stop Overlay", "#2A1B1E", "#FF8A95").apply {
             setOnClickListener {
                 val stopIntent = Intent(this@MainActivity, OverlayService::class.java).apply {
                     action = OverlayService.ACTION_STOP
@@ -107,17 +140,27 @@ class MainActivity : Activity() {
             }
         }
 
+        val controls = listOf(
+            permissionButton,
+            notifAccessButton,
+            accessibilityButton,
+            testIslandButton,
+            startOverlayButton,
+            stopOverlayButton
+        )
+
         root.addView(titleText)
         root.addView(subtitleText)
         root.addView(statusCard)
         root.addView(spacer(dp(16)))
-        root.addView(permissionButton)
-        root.addView(spacer(dp(10)))
-        root.addView(startOverlayButton)
-        root.addView(spacer(dp(10)))
-        root.addView(stopOverlayButton)
 
-        setContentView(root)
+        controls.forEachIndexed { index, button ->
+            root.addView(button)
+            if (index < controls.lastIndex) root.addView(spacer(dp(10)))
+        }
+
+        scroll.addView(root)
+        setContentView(scroll)
         refreshUi()
     }
 
