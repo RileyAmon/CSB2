@@ -27,20 +27,32 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForegroundOverlayNotification()
+        ensureNotificationChannel()
+        startForegroundWithType()
+
         if (Settings.canDrawOverlays(this)) {
             attachOverlayBar()
         } else {
-            stopSelf()
+            stopOverlay()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopOverlay()
             return START_NOT_STICKY
         }
+
+        ensureNotificationChannel()
+        startForegroundWithType()
+
+        if (Settings.canDrawOverlays(this)) {
+            attachOverlayBar()
+        } else {
+            stopOverlay()
+            return START_NOT_STICKY
+        }
+
         return START_STICKY
     }
 
@@ -49,7 +61,7 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
-    private fun startForegroundOverlayNotification() {
+    private fun ensureNotificationChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -59,8 +71,12 @@ class OverlayService : Service() {
             description = "Keeps the CustomStatusBar overlay active"
         }
         manager.createNotificationChannel(channel)
+    }
 
-        val openIntent = Intent(this, MainActivity::class.java)
+    private fun startForegroundWithType() {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,
@@ -91,7 +107,7 @@ class OverlayService : Service() {
         if (overlayView != null) return
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val barHeightPx = (28 * resources.displayMetrics.density).toInt()
+        val barHeightPx = (28 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
         val bar = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#CC111111"))
@@ -107,11 +123,19 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
-        wm.addView(bar, params)
-        windowManager = wm
-        overlayView = bar
+        try {
+            wm.addView(bar, params)
+            windowManager = wm
+            overlayView = bar
+        } catch (_: Exception) {
+            stopOverlay()
+        }
     }
 
     private fun removeOverlayBar() {
@@ -124,6 +148,12 @@ class OverlayService : Service() {
         }
         overlayView = null
         windowManager = null
+    }
+
+    private fun stopOverlay() {
+        removeOverlayBar()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     companion object {
