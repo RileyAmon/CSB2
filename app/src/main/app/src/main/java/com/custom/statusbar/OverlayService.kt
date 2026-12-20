@@ -27,6 +27,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         ensureNotificationChannel()
         startForegroundWithType()
 
@@ -43,6 +44,7 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
 
+        isRunning = true
         ensureNotificationChannel()
         startForegroundWithType()
 
@@ -58,6 +60,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         removeOverlayBar()
+        isRunning = false
         super.onDestroy()
     }
 
@@ -152,6 +155,7 @@ class OverlayService : Service() {
 
     private fun stopOverlay() {
         removeOverlayBar()
+        isRunning = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -160,5 +164,9 @@ class OverlayService : Service() {
         const val CHANNEL_ID = "custom_statusbar_overlay"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.custom.statusbar.action.STOP_OVERLAY"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 }
