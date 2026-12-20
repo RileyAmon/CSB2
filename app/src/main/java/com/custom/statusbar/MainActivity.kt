@@ -10,35 +10,48 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private lateinit var statusText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val status = TextView(this).apply {
-            text = if (Settings.canDrawOverlays(this@MainActivity)) {
-                "Overlay permission: GRANTED"
-            } else {
-                "Overlay permission: NOT granted"
-            }
+        statusText = TextView(this).apply {
+            textSize = 16f
         }
 
         val button = Button(this).apply {
             text = "Open Overlay Permission Settings"
             setOnClickListener {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
                 )
-                startActivity(intent)
             }
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
-            addView(status)
+            addView(statusText)
             addView(button)
         }
 
         setContentView(root)
+        refreshPermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPermissionStatus()
+    }
+
+    private fun refreshPermissionStatus() {
+        statusText.text = if (Settings.canDrawOverlays(this)) {
+            "Overlay permission: GRANTED"
+        } else {
+            "Overlay permission: NOT granted"
+        }
     }
 }
