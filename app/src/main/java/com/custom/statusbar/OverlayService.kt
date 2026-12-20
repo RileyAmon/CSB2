@@ -249,7 +249,7 @@ class OverlayService : Service() {
                         RemoteInput.addResultsToIntent(inputs, this, bundle)
                     }
                     try {
-                        replyAction.actionIntent?.send(this, 0, fillIntent)
+                        replyAction.actionIntent?.send(this@OverlayService, 0, fillIntent)
                     } catch (_: Exception) {}
                     collapse()
                 }
