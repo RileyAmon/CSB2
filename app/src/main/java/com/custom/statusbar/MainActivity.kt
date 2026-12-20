@@ -20,8 +20,6 @@ class MainActivity : Activity() {
     private lateinit var startOverlayButton: Button
     private lateinit var stopOverlayButton: Button
 
-    private var isOverlayRunning = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -91,7 +89,6 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 startForegroundService(Intent(this@MainActivity, OverlayService::class.java))
-                isOverlayRunning = true
                 refreshUi()
             }
         }
@@ -106,7 +103,6 @@ class MainActivity : Activity() {
                     action = OverlayService.ACTION_STOP
                 }
                 startService(stopIntent)
-                isOverlayRunning = false
                 refreshUi()
             }
         }
@@ -132,6 +128,7 @@ class MainActivity : Activity() {
 
     private fun refreshUi() {
         val hasOverlay = Settings.canDrawOverlays(this)
+        val running = OverlayService.isRunning && hasOverlay
 
         if (hasOverlay) {
             permissionStatusText.text = "Overlay permission: GRANTED"
@@ -139,10 +136,9 @@ class MainActivity : Activity() {
         } else {
             permissionStatusText.text = "Overlay permission: NOT granted"
             permissionStatusText.setTextColor(Color.parseColor("#FCA5A5"))
-            isOverlayRunning = false
         }
 
-        serviceStatusText.text = if (isOverlayRunning) {
+        serviceStatusText.text = if (running) {
             "Overlay service: Running (foreground)"
         } else {
             "Overlay service: Stopped"
